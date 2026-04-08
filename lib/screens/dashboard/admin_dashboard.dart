@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:infravision/core/enums.dart';
 import 'package:infravision/providers/auth_provider.dart';
-import 'package:infravision/screens/dashboard/builder_dashboard.dart';
+import 'package:infravision/providers/project_provider.dart'; // For live project data
 import 'package:infravision/services/auth_service.dart';
 import 'package:infravision/theme.dart';
 
-final allUsersProvider = FutureProvider((ref) async {
-  return AuthService().getAllUsers();
+/// Reactive provider to fetch all users in the system
+final allUsersStreamProvider = StreamProvider((ref) {
+  // Watching the AuthService to get real-time user updates from Firestore
+  return Stream.fromFuture(AuthService().getAllUsers());
+  // Note: For true real-time, AuthService should have a getUsersStream()
 });
 
 class AdminDashboard extends ConsumerWidget {
@@ -16,14 +19,18 @@ class AdminDashboard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentUser = ref.watch(currentUserProvider);
-    final projectsAsync = ref.watch(projectsProvider);
-    final usersAsync = ref.watch(allUsersProvider);
+
+    // Watching the Reactive Streams we built earlier
+    final projectsAsync = ref.watch(projectsStreamProvider);
+    final usersAsync = ref.watch(allUsersStreamProvider);
+
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
+          physics: const BouncingScrollPhysics(),
           slivers: [
             SliverAppBar(
               expandedHeight: 120,
@@ -45,9 +52,9 @@ class AdminDashboard extends ConsumerWidget {
                     ),
                     if (currentUser != null)
                       Text(
-                        'Admin Dashboard',
+                        'Admin: ${currentUser.name}',
                         style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurface.withValues(alpha: 0.7),
+                          color: colorScheme.onSurface.withOpacity(0.7),
                         ),
                       ),
                   ],
@@ -66,6 +73,8 @@ class AdminDashboard extends ConsumerWidget {
                           ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: AppSpacing.lg),
+
+                    // User Metrics Section
                     usersAsync.when(
                       data: (users) {
                         final builders = users
@@ -125,16 +134,18 @@ class AdminDashboard extends ConsumerWidget {
                           ],
                         );
                       },
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
+                      loading: () => const _DashboardShimmer(),
                       error: (error, stack) =>
-                          const Center(child: Text('Error loading users')),
+                          Center(child: Text('Error loading users: $error')),
                     ),
+
                     const SizedBox(height: AppSpacing.xl),
+
+                    // Project Metrics Section
                     projectsAsync.when(
                       data: (projects) => _MetricCard(
                         icon: Icons.business,
-                        label: 'Active Projects',
+                        label: 'Active Ongoing Projects',
                         value:
                             '${projects.where((p) => p.status == ProjectStatus.ONGOING).length}',
                         color: Colors.green,
@@ -142,6 +153,7 @@ class AdminDashboard extends ConsumerWidget {
                       loading: () => const SizedBox.shrink(),
                       error: (error, stack) => const SizedBox.shrink(),
                     ),
+
                     const SizedBox(height: AppSpacing.xl),
                     Text(
                       'Quick Actions',
@@ -150,20 +162,20 @@ class AdminDashboard extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _QuickActionButton(
-                      icon: Icons.people,
-                      label: 'Manage Users',
+                      icon: Icons.people_alt_outlined,
+                      label: 'User Management',
                       onTap: () {},
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     _QuickActionButton(
-                      icon: Icons.settings,
-                      label: 'System Configuration',
+                      icon: Icons.analytics_outlined,
+                      label: 'System Logs',
                       onTap: () {},
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     _QuickActionButton(
-                      icon: Icons.assignment,
-                      label: 'View Reports',
+                      icon: Icons.cloud_done_outlined,
+                      label: 'Database Backup',
                       onTap: () {},
                     ),
                   ],
@@ -174,6 +186,18 @@ class AdminDashboard extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+class _DashboardShimmer extends StatelessWidget {
+  const _DashboardShimmer();
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+        child: Padding(
+      padding: EdgeInsets.all(20.0),
+      child: CircularProgressIndicator(),
+    ));
   }
 }
 
@@ -198,9 +222,9 @@ class _MetricCard extends StatelessWidget {
     return Container(
       padding: AppSpacing.paddingMd,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        color: colorScheme.surfaceContainerHighest.withOpacity(0.3),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.2)),
+        border: Border.all(color: colorScheme.outline.withOpacity(0.1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,7 +241,7 @@ class _MetricCard extends StatelessWidget {
           Text(
             label,
             style: textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.6),
+              color: colorScheme.onSurface.withOpacity(0.6),
             ),
           ),
         ],
@@ -250,11 +274,18 @@ class _QuickActionButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: colorScheme.surface,
           borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: colorScheme.outline.withValues(alpha: 0.2)),
+          border: Border.all(color: colorScheme.outline.withOpacity(0.1)),
         ),
         child: Row(
           children: [
-            Icon(icon, color: colorScheme.primary),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: colorScheme.primary, size: 20),
+            ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Text(
@@ -264,7 +295,7 @@ class _QuickActionButton extends StatelessWidget {
               ),
             ),
             Icon(Icons.chevron_right,
-                color: colorScheme.onSurface.withValues(alpha: 0.6)),
+                color: colorScheme.onSurface.withOpacity(0.3)),
           ],
         ),
       ),

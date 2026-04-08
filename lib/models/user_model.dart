@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:infravision/core/enums.dart';
 
 class UserModel {
@@ -21,27 +22,40 @@ class UserModel {
     required this.updatedAt,
   });
 
-  Map<String, dynamic> toJson() => {
+  /// Converts the model into a Map for Firestore storage.
+  /// Standardizes role storage as a String (e.g., 'ADMIN', 'BUILDER').
+  Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'email': email,
         'phone': phone,
-        'role': role.name,
+        'role': role.name, // Saves as 'ADMIN', 'BUILDER', or 'CONTRACTOR'
         'avatarUrl': avatarUrl,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
+        'createdAt': Timestamp.fromDate(createdAt),
+        // serverTimestamp ensures the DB clock is used for consistency
+        'updatedAt': FieldValue.serverTimestamp(),
       };
 
-  factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        email: json['email'] as String,
-        phone: json['phone'] as String,
-        role: UserRole.values.firstWhere((e) => e.name == json['role']),
-        avatarUrl: json['avatarUrl'] as String?,
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        updatedAt: DateTime.parse(json['updatedAt'] as String),
-      );
+  /// Factory constructor to create a UserModel from a Firestore DocumentMap.
+  /// Uses UserRole.fromString to safely handle 'ADMIN' data.
+  factory UserModel.fromMap(Map<String, dynamic> map, String docId) {
+    // Helper to handle both Timestamp and null for updatedAt
+    DateTime parseDate(dynamic field) {
+      if (field is Timestamp) return field.toDate();
+      return DateTime.now(); // Fallback for local cache or null
+    }
+
+    return UserModel(
+      id: docId,
+      name: map['name'] as String? ?? 'New User',
+      email: map['email'] as String? ?? '',
+      phone: map['phone'] as String? ?? '',
+      role: UserRole.fromString(map['role'] as String?),
+      avatarUrl: map['avatarUrl'] as String?,
+      createdAt: parseDate(map['createdAt']),
+      updatedAt: parseDate(map['updatedAt']),
+    );
+  }
 
   UserModel copyWith({
     String? id,

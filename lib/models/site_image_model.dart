@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class SiteImageModel {
   final String id;
   final String projectId;
@@ -21,28 +23,34 @@ class SiteImageModel {
     required this.updatedAt,
   });
 
-  Map<String, dynamic> toJson() => {
+  /// Converts the model into a Map for Firestore storage.
+  /// Uses [Timestamp] for date fields to enable native server-side sorting.
+  Map<String, dynamic> toMap() => {
         'id': id,
         'projectId': projectId,
         'imageUrl': imageUrl,
         'caption': caption,
         'linkedTaskId': linkedTaskId,
-        'captureDate': captureDate.toIso8601String(),
+        'captureDate': Timestamp.fromDate(captureDate),
         'uploadedBy': uploadedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue.serverTimestamp(), // Ensures audit-log accuracy
       };
 
-  factory SiteImageModel.fromJson(Map<String, dynamic> json) => SiteImageModel(
-        id: json['id'] as String,
-        projectId: json['projectId'] as String,
-        imageUrl: json['imageUrl'] as String,
-        caption: json['caption'] as String,
-        linkedTaskId: json['linkedTaskId'] as String?,
-        captureDate: DateTime.parse(json['captureDate'] as String),
-        uploadedBy: json['uploadedBy'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        updatedAt: DateTime.parse(json['updatedAt'] as String),
+  /// Factory constructor to parse Firestore snapshots safely.
+  /// Converts Firestore [Timestamp] back to Dart [DateTime].
+  factory SiteImageModel.fromMap(Map<String, dynamic> map, String docId) =>
+      SiteImageModel(
+        id: docId,
+        projectId: map['projectId'] as String? ?? '',
+        imageUrl: map['imageUrl'] as String? ?? '',
+        caption: map['caption'] as String? ?? '',
+        linkedTaskId: map['linkedTaskId'] as String?,
+        captureDate:
+            (map['captureDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        uploadedBy: map['uploadedBy'] as String? ?? '',
+        createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       );
 
   SiteImageModel copyWith({

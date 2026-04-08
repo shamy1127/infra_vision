@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:infravision/core/enums.dart';
 
 class DocumentModel {
@@ -25,31 +26,37 @@ class DocumentModel {
     required this.updatedAt,
   });
 
-  Map<String, dynamic> toJson() => {
+  /// Converts the model to a Map for Firestore.
+  /// Uses [FieldValue.serverTimestamp()] for updates to ensure server-side time accuracy.
+  Map<String, dynamic> toMap() => {
         'id': id,
         'projectId': projectId,
         'name': name,
         'category': category.name,
         'version': version,
         'uploadedBy': uploadedBy,
-        'uploadedAt': uploadedAt.toIso8601String(),
+        'uploadedAt': Timestamp.fromDate(uploadedAt),
         'fileUrl': fileUrl,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue
+            .serverTimestamp(), // Ensures the DB records the exact update time
       };
 
-  factory DocumentModel.fromJson(Map<String, dynamic> json) => DocumentModel(
-        id: json['id'] as String,
-        projectId: json['projectId'] as String,
-        name: json['name'] as String,
-        category: DocumentCategory.values
-            .firstWhere((e) => e.name == json['category']),
-        version: json['version'] as String,
-        uploadedBy: json['uploadedBy'] as String,
-        uploadedAt: DateTime.parse(json['uploadedAt'] as String),
-        fileUrl: json['fileUrl'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        updatedAt: DateTime.parse(json['updatedAt'] as String),
+  /// Factory constructor for Firestore.
+  /// Handles the conversion of Firestore [Timestamp] to Dart [DateTime].
+  factory DocumentModel.fromMap(Map<String, dynamic> map, String docId) =>
+      DocumentModel(
+        id: docId, // Usually passed from the DocumentSnapshot ID
+        projectId: map['projectId'] as String? ?? '',
+        name: map['name'] as String? ?? 'Unnamed Document',
+        category: DocumentCategory.fromString(map['category'] as String?),
+        version: map['version'] as String? ?? '1.0.0',
+        uploadedBy: map['uploadedBy'] as String? ?? '',
+        uploadedAt:
+            (map['uploadedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        fileUrl: map['fileUrl'] as String? ?? '',
+        createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       );
 
   DocumentModel copyWith({

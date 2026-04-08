@@ -1,169 +1,150 @@
-import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:infravision/core/enums.dart';
 import 'package:infravision/models/task_model.dart';
 
 class TaskService {
-  static const String _tasksKey = 'tasks';
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  Future<void> _initializeMockTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final existingTasks = prefs.getString(_tasksKey);
+  /// Returns a real-time stream of ALL tasks.
+  Stream<List<TaskModel>> getTasksStream() {
+    return _db
+        .collection('tasks')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return TaskModel.fromMap(doc.data(), doc.id);
+      }).toList();
+    });
+  }
 
-    if (existingTasks == null) {
-      final mockTasks = [
-        TaskModel(
-          id: '1',
-          projectId: '1',
-          title: 'Foundation Inspection',
-          description: 'Complete foundation inspection for Building A',
-          priority: TaskPriority.HIGH,
-          assignedTo: '2',
-          createdBy: '1',
-          dueDate: DateTime.now().add(const Duration(days: 2)),
-          status: TaskStatus.IN_PROGRESS,
-          progress: 60.0,
-          attachments: [],
-          comments: [
-            TaskComment(
-              id: '1',
-              userId: '2',
-              userName: 'Amit Patel',
-              comment: 'Started inspection today morning',
-              createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-            ),
-          ],
-          createdAt: DateTime.now().subtract(const Duration(days: 5)),
-          updatedAt: DateTime.now(),
-        ),
-        TaskModel(
-          id: '2',
-          projectId: '1',
-          title: 'Steel Framework Installation',
-          description: 'Install steel framework for floors 3-5',
-          priority: TaskPriority.CRITICAL,
-          assignedTo: '2',
-          createdBy: '1',
-          dueDate: DateTime.now().add(const Duration(days: 7)),
-          status: TaskStatus.PENDING,
-          progress: 0.0,
-          attachments: [],
-          comments: [],
-          createdAt: DateTime.now().subtract(const Duration(days: 1)),
-          updatedAt: DateTime.now(),
-        ),
-        TaskModel(
-          id: '3',
-          projectId: '2',
-          title: 'Metro Platform Construction',
-          description: 'Complete platform construction for Station 1',
-          priority: TaskPriority.HIGH,
-          assignedTo: '2',
-          createdBy: '1',
-          dueDate: DateTime.now().add(const Duration(days: 14)),
-          status: TaskStatus.IN_PROGRESS,
-          progress: 45.0,
-          attachments: [],
-          comments: [],
-          createdAt: DateTime.now().subtract(const Duration(days: 10)),
-          updatedAt: DateTime.now(),
-        ),
-        TaskModel(
-          id: '4',
-          projectId: '3',
-          title: 'Final Electrical Inspection',
-          description: 'Conduct final electrical safety inspection',
-          priority: TaskPriority.MEDIUM,
-          assignedTo: '2',
-          createdBy: '1',
-          dueDate: DateTime.now().add(const Duration(days: 3)),
-          status: TaskStatus.COMPLETED,
-          progress: 100.0,
-          attachments: [],
-          comments: [],
-          createdAt: DateTime.now().subtract(const Duration(days: 15)),
-          updatedAt: DateTime.now().subtract(const Duration(days: 1)),
-        ),
-      ];
+  /// Returns a real-time stream of tasks for a specific project.
+  Stream<List<TaskModel>> getTasksByProjectStream(String projectId) {
+    return _db
+        .collection('tasks')
+        .where('projectId', isEqualTo: projectId)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return TaskModel.fromMap(doc.data(), doc.id);
+      }).toList();
+    });
+  }
 
-      final tasksJson = jsonEncode(mockTasks.map((t) => t.toJson()).toList());
-      await prefs.setString(_tasksKey, tasksJson);
+  /// Returns a real-time stream of tasks assigned to a specific user.
+  Stream<List<TaskModel>> getTasksByAssigneeStream(String userId) {
+    return _db
+        .collection('tasks')
+        .where('assignedTo', isEqualTo: userId)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return TaskModel.fromMap(doc.data(), doc.id);
+      }).toList();
+    });
+  }
+
+  /// Returns a real-time stream for a single task's details and comments.
+  Stream<TaskModel?> getTaskByIdStream(String id) {
+    return _db.collection('tasks').doc(id).snapshots().map((doc) {
+      if (doc.exists && doc.data() != null) {
+        return TaskModel.fromMap(doc.data() as Map<String, dynamic>, doc.id);
+      }
+      return null;
+    });
+  }
+
+  /// Adds a new task to Firestore.
+  Future<void> addTask(TaskModel task) async {
+    try {
+      await _db.collection('tasks').doc(task.id).set(task.toMap());
+    } catch (e) {
+      debugPrint('Add task error: $e');
+      rethrow;
     }
   }
 
+  /// Updates an existing task (status, progress, or comments).
+  Future<void> updateTask(TaskModel task) async {
+    try {
+      await _db.collection('tasks').doc(task.id).update(task.toMap());
+    } catch (e) {
+      debugPrint('Update task error: $e');
+      rethrow;
+    }
+  }
+
+  /// FIXED: Added missing method for permanent task removal.
+  Future<void> deleteTask(String taskId) async {
+    try {
+      await _db.collection('tasks').doc(taskId).delete();
+    } catch (e) {
+      debugPrint('Delete task error: $e');
+      rethrow;
+    }
+  }
+
+  /// FIXED: Added missing method for granular checklist updates.
+  /// This handles the logic for checking off site-specific requirements.
+  Future<void> toggleChecklistItem(
+      String taskId, int index, bool isDone) async {
+    try {
+      final docRef = _db.collection('tasks').doc(taskId);
+      final snapshot = await docRef.get();
+
+      if (snapshot.exists) {
+        List<dynamic> checklist = snapshot.data()?['checklist'] ?? [];
+        if (index < checklist.length) {
+          checklist[index]['isDone'] = isDone;
+          await docRef.update({
+            'checklist': checklist,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Toggle checklist error: $e');
+    }
+  }
+
+  /// FIXED: Added missing method for site activity logs.
+  /// Uses arrayUnion for efficient updates without reading the whole document.
+  Future<void> addTaskComment(String taskId, TaskComment comment) async {
+    try {
+      await _db.collection('tasks').doc(taskId).update({
+        'comments': FieldValue.arrayUnion([comment.toMap()]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('Add comment error: $e');
+      rethrow;
+    }
+  }
+
+  /// One-time fetch for legacy support.
   Future<List<TaskModel>> getAllTasks() async {
     try {
-      await _initializeMockTasks();
-      final prefs = await SharedPreferences.getInstance();
-      final tasksJson = prefs.getString(_tasksKey);
-
-      if (tasksJson != null) {
-        final List<dynamic> tasksList = jsonDecode(tasksJson);
-        return tasksList.map((t) => TaskModel.fromJson(t)).toList();
-      }
-      return [];
+      final snapshot = await _db.collection('tasks').get();
+      return snapshot.docs
+          .map((doc) => TaskModel.fromMap(doc.data(), doc.id))
+          .toList();
     } catch (e) {
       debugPrint('Get all tasks error: $e');
       return [];
     }
   }
 
-  Future<List<TaskModel>> getTasksByProject(String projectId) async {
-    final tasks = await getAllTasks();
-    return tasks.where((t) => t.projectId == projectId).toList();
-  }
-
-  Future<List<TaskModel>> getTasksByAssignee(String userId) async {
-    final tasks = await getAllTasks();
-    return tasks.where((t) => t.assignedTo == userId).toList();
-  }
-
-  Future<List<TaskModel>> getTasksByStatus(TaskStatus status) async {
-    final tasks = await getAllTasks();
-    return tasks.where((t) => t.status == status).toList();
-  }
-
-  Future<void> updateTask(TaskModel task) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final tasksJson = prefs.getString(_tasksKey);
-
-      if (tasksJson != null) {
-        List<dynamic> tasksList = jsonDecode(tasksJson);
-        final index = tasksList.indexWhere((t) => t['id'] == task.id);
-        if (index != -1) {
-          tasksList[index] = task.toJson();
-          await prefs.setString(_tasksKey, jsonEncode(tasksList));
-        }
-      }
-    } catch (e) {
-      debugPrint('Update task error: $e');
-    }
-  }
-
-  Future<void> addTask(TaskModel task) async {
-    try {
-      await _initializeMockTasks();
-      final prefs = await SharedPreferences.getInstance();
-      final tasksJson = prefs.getString(_tasksKey);
-
-      List<dynamic> tasksList = [];
-      if (tasksJson != null) {
-        tasksList = jsonDecode(tasksJson);
-      }
-
-      tasksList.add(task.toJson());
-      await prefs.setString(_tasksKey, jsonEncode(tasksList));
-    } catch (e) {
-      debugPrint('Add task error: $e');
-    }
-  }
-
+  /// One-time fetch for a specific task by ID.
   Future<TaskModel?> getTaskById(String id) async {
     try {
-      final tasks = await getAllTasks();
-      return tasks.firstWhere((t) => t.id == id);
+      final doc = await _db.collection('tasks').doc(id).get();
+      if (doc.exists && doc.data() != null) {
+        return TaskModel.fromMap(doc.data()!, doc.id);
+      }
+      return null;
     } catch (e) {
       debugPrint('Get task by id error: $e');
       return null;

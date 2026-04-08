@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:infravision/core/enums.dart';
 
 class NotificationModel {
@@ -21,27 +22,31 @@ class NotificationModel {
     this.projectId,
   });
 
-  Map<String, dynamic> toJson() => {
+  /// Converts model to a Map for Firestore.
+  /// Uses [Timestamp] for precise chronological sorting in the UI.
+  Map<String, dynamic> toMap() => {
         'id': id,
         'title': title,
         'body': body,
         'type': type.name,
-        'createdAt': createdAt.toIso8601String(),
+        'createdAt': Timestamp.fromDate(createdAt),
         'read': read,
         'taskId': taskId,
         'projectId': projectId,
       };
 
-  factory NotificationModel.fromJson(Map<String, dynamic> json) =>
+  /// Factory for Firestore snapshots.
+  /// Uses the robust [NotificationType.fromString] helper for enum safety.
+  factory NotificationModel.fromMap(Map<String, dynamic> map, String docId) =>
       NotificationModel(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        body: json['body'] as String,
-        type: NotificationType.values.firstWhere((e) => e.name == json['type']),
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        read: json['read'] as bool,
-        taskId: json['taskId'] as String?,
-        projectId: json['projectId'] as String?,
+        id: docId,
+        title: map['title'] as String? ?? 'New Notification',
+        body: map['body'] as String? ?? '',
+        type: NotificationType.fromString(map['type'] as String?),
+        createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        read: map['read'] as bool? ?? false,
+        taskId: map['taskId'] as String?,
+        projectId: map['projectId'] as String?,
       );
 
   NotificationModel copyWith({

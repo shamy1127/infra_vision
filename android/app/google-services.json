@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "836302939596",
+    "project_id": "infravision-6cea8",
+    "storage_bucket": "infravision-6cea8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:836302939596:android:47c59543147b87c1ad6969",
+        "android_client_info": {
+          "package_name": "com.example.infravision"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyABFa_B1LU-eo15OAf6hkTV7D7f3Z-nUxg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

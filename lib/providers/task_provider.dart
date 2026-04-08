@@ -3,27 +3,42 @@ import 'package:infravision/models/task_model.dart';
 import 'package:infravision/services/task_service.dart';
 import 'package:infravision/providers/auth_provider.dart';
 
-/// 🔹 Task Service Provider
+/// Provider for the [TaskService] instance.
 final taskServiceProvider = Provider<TaskService>((ref) {
   return TaskService();
 });
 
-/// 🔹 All Tasks
-final allTasksProvider = FutureProvider<List<TaskModel>>((ref) async {
-  return ref.read(taskServiceProvider).getAllTasks();
+/// A StreamProvider that listens to ALL tasks (typically for Admin/Builder view).
+final allTasksStreamProvider = StreamProvider<List<TaskModel>>((ref) {
+  return ref.read(taskServiceProvider).getTasksStream();
 });
 
-/// 🔹 Tasks for current user
-final userTasksProvider = FutureProvider<List<TaskModel>>((ref) async {
+/// A StreamProvider that listens ONLY to tasks assigned to the currently logged-in user.
+/// This is the primary provider for the Contractor Dashboard.
+final userTasksStreamProvider = StreamProvider<List<TaskModel>>((ref) {
   final currentUser = ref.watch(currentUserProvider);
-  if (currentUser == null) return [];
 
-  final tasks = await ref.read(taskServiceProvider).getAllTasks();
-  return tasks.where((t) => t.assignedTo == currentUser.id).toList();
+  if (currentUser == null) return Stream.value([]);
+
+  // Professional move: We filter at the Service level using Firestore queries,
+  // which is much faster than fetching everything and filtering in Flutter.
+  return ref.read(taskServiceProvider).getTasksByAssigneeStream(currentUser.id);
 });
 
-/// 🔹 Task Detail
-final taskDetailProvider =
-    FutureProvider.family<TaskModel?, String>((ref, taskId) async {
-  return ref.read(taskServiceProvider).getTaskById(taskId);
+/// A StreamProvider for specific task details.
+/// It listens for real-time updates to comments, progress, and attachments.
+final taskDetailStreamProvider =
+    StreamProvider.family<TaskModel?, String>((ref, taskId) {
+  return ref.read(taskServiceProvider).getTaskByIdStream(taskId);
+});
+
+/// A Computed Provider to filter tasks by their Status (Pending, Completed, etc.)
+/// This avoids unnecessary extra calls to Firestore.
+final tasksByStatusProvider =
+    Provider.family<List<TaskModel>, String>((ref, statusName) {
+  // We watch the stream; if the stream updates, this filtered list updates automatically.
+  final tasks = ref.watch(allTasksStreamProvider).value ?? [];
+
+  if (statusName == 'ALL') return tasks;
+  return tasks.where((t) => t.status.name == statusName).toList();
 });

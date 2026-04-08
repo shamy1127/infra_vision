@@ -1,125 +1,84 @@
-import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:infravision/core/enums.dart';
 import 'package:infravision/models/notification_model.dart';
 
 class NotificationService {
-  static const String _notificationsKey = 'notifications';
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  Future<void> _initializeMockNotifications() async {
-    final prefs = await SharedPreferences.getInstance();
-    final existing = prefs.getString(_notificationsKey);
-
-    if (existing == null) {
-      final mockNotifications = [
-        NotificationModel(
-          id: '1',
-          title: 'New Task Assigned',
-          body: 'Foundation Inspection has been assigned to you',
-          type: NotificationType.TASK_ASSIGNED,
-          createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-          read: false,
-          taskId: '1',
-          projectId: '1',
-        ),
-        NotificationModel(
-          id: '2',
-          title: 'Task Updated',
-          body: 'Steel Framework Installation deadline changed',
-          type: NotificationType.TASK_UPDATED,
-          createdAt: DateTime.now().subtract(const Duration(hours: 5)),
-          read: false,
-          taskId: '2',
-          projectId: '1',
-        ),
-        NotificationModel(
-          id: '3',
-          title: 'Document Uploaded',
-          body: 'New building permit added to Skyline Towers',
-          type: NotificationType.DOCUMENT_UPLOADED,
-          createdAt: DateTime.now().subtract(const Duration(days: 1)),
-          read: true,
-          projectId: '1',
-        ),
-      ];
-
-      final json =
-          jsonEncode(mockNotifications.map((n) => n.toJson()).toList());
-      await prefs.setString(_notificationsKey, json);
-    }
+  /// Returns a real-time stream of notifications for a specific user.
+  /// Notifications are sorted by creation date (newest first).
+  Stream<List<NotificationModel>> getNotificationsStream(String userId) {
+    return _db
+        .collection('users')
+        .doc(userId)
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return NotificationModel.fromMap(doc.data(), doc.id);
+      }).toList();
+    });
   }
 
-  Future<List<NotificationModel>> getAllNotifications() async {
+  /// Returns a real-time stream of the count of unread notifications.
+  /// This is used for the badge on the navigation bar/app bar.
+  Stream<int> getUnreadCountStream(String userId) {
+    return _db
+        .collection('users')
+        .doc(userId)
+        .collection('notifications')
+        .where('read', isEqualTo: false)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.length);
+  }
+
+  /// Marks a specific notification as read.
+  Future<void> markAsRead(String userId, String notificationId) async {
     try {
-      await _initializeMockNotifications();
-      final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString(_notificationsKey);
-
-      if (json != null) {
-        final List<dynamic> list = jsonDecode(json);
-        return list.map((n) => NotificationModel.fromJson(n)).toList();
-      }
-      return [];
-    } catch (e) {
-      debugPrint('Get notifications error: $e');
-      return [];
-    }
-  }
-
-  Future<int> getUnreadCount() async {
-    final notifications = await getAllNotifications();
-    return notifications.where((n) => !n.read).length;
-  }
-
-  Future<void> markAsRead(String id) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString(_notificationsKey);
-
-      if (json != null) {
-        List<dynamic> list = jsonDecode(json);
-        final index = list.indexWhere((n) => n['id'] == id);
-        if (index != -1) {
-          list[index]['read'] = true;
-          await prefs.setString(_notificationsKey, jsonEncode(list));
-        }
-      }
+      await _db
+          .collection('users')
+          .doc(userId)
+          .collection('notifications')
+          .doc(notificationId)
+          .update({'read': true});
     } catch (e) {
       debugPrint('Mark as read error: $e');
     }
   }
 
-  Future<void> markAllAsRead() async {
+  /// Marks all unread notifications for a user as read using a Write Batch.
+  /// Using a batch is more efficient than updating documents one by one.
+  Future<void> markAllAsRead(String userId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString(_notificationsKey);
+      final batch = _db.batch();
+      final unreadDocs = await _db
+          .collection('users')
+          .doc(userId)
+          .collection('notifications')
+          .where('read', isEqualTo: false)
+          .get();
 
-      if (json != null) {
-        List<dynamic> list = jsonDecode(json);
-        for (var notification in list) {
-          notification['read'] = true;
-        }
-        await prefs.setString(_notificationsKey, jsonEncode(list));
+      for (var doc in unreadDocs.docs) {
+        batch.update(doc.reference, {'read': true});
       }
+
+      await batch.commit();
     } catch (e) {
       debugPrint('Mark all as read error: $e');
     }
   }
 
-  Future<void> addNotification(NotificationModel notification) async {
+  /// Adds a notification to a specific user's notification sub-collection.
+  Future<void> addNotification(
+      String userId, NotificationModel notification) async {
     try {
-      await _initializeMockNotifications();
-      final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString(_notificationsKey);
-
-      List<dynamic> list = [];
-      if (json != null) {
-        list = jsonDecode(json);
-      }
-
-      list.insert(0, notification.toJson());
-      await prefs.setString(_notificationsKey, jsonEncode(list));
+      await _db
+          .collection('users')
+          .doc(userId)
+          .collection('notifications')
+          .doc(notification.id.isEmpty ? null : notification.id)
+          .set(notification.toMap());
     } catch (e) {
       debugPrint('Add notification error: $e');
     }

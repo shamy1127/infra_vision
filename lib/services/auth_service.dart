@@ -1,174 +1,171 @@
-import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
 import 'package:infravision/core/enums.dart';
 import 'package:infravision/models/user_model.dart';
 
 class AuthService {
-  static const String _userKey = 'current_user';
-  static const String _usersKey = 'all_users';
-  final _uuid = const Uuid();
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  Future<void> _initializeMockUsers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final existingUsers = prefs.getString(_usersKey);
+  /// Stream to listen for login/logout events for the Auth Gate.
+  Stream<User?> get authStateChanges => _auth.authStateChanges();
 
-    if (existingUsers == null) {
-      final mockUsers = [
-        UserModel(
-          id: '1',
-          name: 'Rajesh Kumar',
-          email: 'builder@infravision.com',
-          phone: '+91 98765 43210',
-          role: UserRole.BUILDER,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-        UserModel(
-          id: '2',
-          name: 'Amit Patel',
-          email: 'contractor@infravision.com',
-          phone: '+91 98765 43211',
-          role: UserRole.CONTRACTOR,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-        UserModel(
-          id: '3',
-          name: 'Priya Sharma',
-          email: 'admin@infravision.com',
-          phone: '+91 98765 43212',
-          role: UserRole.ADMIN,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-      ];
-
-      final usersJson = jsonEncode(mockUsers.map((u) => u.toJson()).toList());
-      await prefs.setString(_usersKey, usersJson);
-    }
-  }
-
+  /// Logs in the user and fetches their profile from Firestore.
   Future<UserModel?> login(String email, String password) async {
     try {
-      await _initializeMockUsers();
-      await Future.delayed(const Duration(milliseconds: 800));
-
-      final prefs = await SharedPreferences.getInstance();
-      final usersJson = prefs.getString(_usersKey);
-
-      if (usersJson != null) {
-        final List<dynamic> usersList = jsonDecode(usersJson);
-        final user = usersList.firstWhere(
-          (u) => u['email'] == email,
-          orElse: () => null,
-        );
-
-        if (user != null) {
-          final userModel = UserModel.fromJson(user);
-          await prefs.setString(_userKey, jsonEncode(userModel.toJson()));
-          return userModel;
-        }
-      }
-      return null;
-    } catch (e) {
-      debugPrint('Login error: $e');
-      return null;
-    }
-  }
-
-  Future<UserModel?> signup(
-      String name, String email, String password, String phone) async {
-    try {
-      await _initializeMockUsers();
-      await Future.delayed(const Duration(milliseconds: 800));
-
-      final prefs = await SharedPreferences.getInstance();
-      final usersJson = prefs.getString(_usersKey);
-
-      List<dynamic> usersList = [];
-      if (usersJson != null) {
-        usersList = jsonDecode(usersJson);
-      }
-
-      final newUser = UserModel(
-        id: _uuid.v4(),
-        name: name,
+      final UserCredential credential = await _auth.signInWithEmailAndPassword(
         email: email,
-        phone: phone,
-        role: UserRole.CONTRACTOR,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
+        password: password,
       );
 
-      usersList.add(newUser.toJson());
-      await prefs.setString(_usersKey, jsonEncode(usersList));
-      await prefs.setString(_userKey, jsonEncode(newUser.toJson()));
-
-      return newUser;
+      if (credential.user != null) {
+        return await _getUserProfile(credential.user!.uid);
+      }
+      return null;
+    } on FirebaseAuthException catch (e) {
+      debugPrint('Firebase Login Error: ${e.code} - ${e.message}');
+      rethrow;
     } catch (e) {
-      debugPrint('Signup error: $e');
+      debugPrint('General Login Error: $e');
       return null;
     }
   }
 
+  /// NEW: Added the 'register' method used by AdminSignupScreen.
+  /// This bridges the gap between the UI call and the signup logic.
+  Future<UserModel?> register({
+    required String name,
+    required String email,
+    required String password,
+    required UserRole role,
+    String phone = 'ADMIN-INTERNAL', // Default placeholder for Admin
+  }) async {
+    return await signup(
+      name: name,
+      email: email,
+      password: password,
+      phone: phone,
+      role: role,
+    );
+  }
+
+  /// Registers a new user (Builder, Contractor, or Admin).
+  /// Creates a corresponding profile document in the Firestore 'users' collection.
+  Future<UserModel?> signup({
+    required String name,
+    required String email,
+    required String password,
+    required String phone,
+    required UserRole role,
+  }) async {
+    try {
+      final UserCredential credential =
+          await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      if (credential.user != null) {
+        final now = DateTime.now();
+        final newUser = UserModel(
+          id: credential.user!.uid,
+          name: name,
+          email: email,
+          phone: phone,
+          role: role,
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        // Store user profile in Firestore
+        await _db.collection('users').doc(newUser.id).set(newUser.toMap());
+        return newUser;
+      }
+      return null;
+    } on FirebaseAuthException catch (e) {
+      debugPrint('Firebase Signup Error: ${e.code} - ${e.message}');
+      rethrow;
+    } catch (e) {
+      debugPrint('General Signup Error: $e');
+      return null;
+    }
+  }
+
+  /// Fetches registered users with the CONTRACTOR role.
+  /// Used by Builders in the AddProjectScreen to assign sites to companies.
+  Future<List<UserModel>> getAvailableContractors() async {
+    try {
+      final querySnapshot = await _db
+          .collection('users')
+          .where('role', isEqualTo: UserRole.CONTRACTOR.name)
+          .get();
+
+      return querySnapshot.docs
+          .map((doc) => UserModel.fromMap(doc.data(), doc.id))
+          .toList();
+    } catch (e) {
+      debugPrint('Error fetching contractors for assignment: $e');
+      return [];
+    }
+  }
+
+  /// Retrieves the currently logged-in user's profile from Firestore.
   Future<UserModel?> getCurrentUser() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final userJson = prefs.getString(_userKey);
-
-      if (userJson != null) {
-        return UserModel.fromJson(jsonDecode(userJson));
+      final User? firebaseUser = _auth.currentUser;
+      if (firebaseUser != null) {
+        return await _getUserProfile(firebaseUser.uid);
       }
       return null;
     } catch (e) {
-      debugPrint('Get current user error: $e');
+      debugPrint('Get Current User Error: $e');
       return null;
     }
   }
 
+  /// Helper method to fetch and parse Firestore user documents.
+  Future<UserModel?> _getUserProfile(String uid) async {
+    try {
+      final DocumentSnapshot doc = await _db.collection('users').doc(uid).get();
+      if (doc.exists && doc.data() != null) {
+        return UserModel.fromMap(doc.data() as Map<String, dynamic>, doc.id);
+      }
+    } catch (e) {
+      debugPrint('Error fetching user profile: $e');
+    }
+    return null;
+  }
+
+  /// Logs the user out of the Firebase session.
   Future<void> logout() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_userKey);
+      await _auth.signOut();
     } catch (e) {
-      debugPrint('Logout error: $e');
+      debugPrint('Logout Error: $e');
+      rethrow;
     }
   }
 
+  /// Updates the user's profile in Firestore.
   Future<void> updateUser(UserModel user) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_userKey, jsonEncode(user.toJson()));
-
-      final usersJson = prefs.getString(_usersKey);
-      if (usersJson != null) {
-        List<dynamic> usersList = jsonDecode(usersJson);
-        final index = usersList.indexWhere((u) => u['id'] == user.id);
-        if (index != -1) {
-          usersList[index] = user.toJson();
-          await prefs.setString(_usersKey, jsonEncode(usersList));
-        }
-      }
+      await _db.collection('users').doc(user.id).update(user.toMap());
     } catch (e) {
-      debugPrint('Update user error: $e');
+      debugPrint('Update User Error: $e');
+      rethrow;
     }
   }
 
+  /// Fetches all users (typically for Admin management screens).
   Future<List<UserModel>> getAllUsers() async {
     try {
-      await _initializeMockUsers();
-      final prefs = await SharedPreferences.getInstance();
-      final usersJson = prefs.getString(_usersKey);
-
-      if (usersJson != null) {
-        final List<dynamic> usersList = jsonDecode(usersJson);
-        return usersList.map((u) => UserModel.fromJson(u)).toList();
-      }
-      return [];
+      final querySnapshot = await _db.collection('users').get();
+      return querySnapshot.docs
+          .map((doc) => UserModel.fromMap(doc.data(), doc.id))
+          .toList();
     } catch (e) {
-      debugPrint('Get all users error: $e');
+      debugPrint('Get All Users Error: $e');
       return [];
     }
   }

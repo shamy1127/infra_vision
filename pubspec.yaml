@@ -14,17 +14,36 @@ dependencies:
   google_fonts: ^6.1.0
   go_router: ^16.2.0
 
-  # ✅ FIX: Use stable Riverpod 2.x (NOT 3.x)
+  # State management
   flutter_riverpod: ^2.5.1
 
+  # Local storage
   shared_preferences: ^2.2.2
+
+  # Maps & location
   google_maps_flutter: ^2.6.0
-  image_picker: ^1.1.2
-  intl: ^0.20.2
+  geocoding: ^3.0.0
+  geolocator: ^13.0.1
   flutter_map: ^8.0.0
   latlong2: ^0.9.1
-  uuid: ^4.4.0
+
+  # Search / autocomplete
+  flutter_typeahead: ^5.2.0
+
+  # Navigation & media
+  url_launcher: ^6.3.1
+  image_picker: ^1.1.2
   photo_view: ^0.15.0
+
+  # Utilities
+  intl: ^0.20.2
+  uuid: ^4.4.0
+
+  # Firebase
+  firebase_core: ^4.3.0
+  firebase_auth: ^6.1.3
+  cloud_firestore: ^6.1.1
+  firebase_storage: ^13.0.5
 
 dev_dependencies:
   flutter_test:

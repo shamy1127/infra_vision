@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:infravision/core/enums.dart';
 
 class ProjectModel {
@@ -13,6 +14,11 @@ class ProjectModel {
   final String projectType;
   final ProjectStatus status;
   final double progress;
+
+  // SECURITY FIELDS: Critical for filtering in ProjectService
+  final String ownerId;
+  final List<String> teamMemberIds;
+
   final String ownerName;
   final String ownerPhone;
   final String ownerEmail;
@@ -37,6 +43,8 @@ class ProjectModel {
     required this.projectType,
     required this.status,
     required this.progress,
+    required this.ownerId, // Added
+    required this.teamMemberIds, // Added
     required this.ownerName,
     required this.ownerPhone,
     required this.ownerEmail,
@@ -49,7 +57,8 @@ class ProjectModel {
     required this.updatedAt,
   });
 
-  Map<String, dynamic> toJson() => {
+  /// Converts the project into a Map for Firestore storage.
+  Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'address': address,
@@ -57,11 +66,13 @@ class ProjectModel {
         'state': state,
         'latitude': latitude,
         'longitude': longitude,
-        'startDate': startDate.toIso8601String(),
-        'expectedCompletionDate': expectedCompletionDate.toIso8601String(),
+        'startDate': Timestamp.fromDate(startDate),
+        'expectedCompletionDate': Timestamp.fromDate(expectedCompletionDate),
         'projectType': projectType,
         'status': status.name,
         'progress': progress,
+        'ownerId': ownerId, // Map entry added
+        'teamMemberIds': teamMemberIds, // Map entry added
         'ownerName': ownerName,
         'ownerPhone': ownerPhone,
         'ownerEmail': ownerEmail,
@@ -69,39 +80,44 @@ class ProjectModel {
         'contractorContact': contractorContact,
         'bannerImageUrl': bannerImageUrl,
         'galleryImages': galleryImages,
-        'teamMembers': teamMembers.map((e) => e.toJson()).toList(),
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
+        'teamMembers': teamMembers.map((e) => e.toMap()).toList(),
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue.serverTimestamp(),
       };
 
-  factory ProjectModel.fromJson(Map<String, dynamic> json) => ProjectModel(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        address: json['address'] as String,
-        city: json['city'] as String,
-        state: json['state'] as String,
-        latitude: (json['latitude'] as num).toDouble(),
-        longitude: (json['longitude'] as num).toDouble(),
-        startDate: DateTime.parse(json['startDate'] as String),
+  /// Factory constructor to parse Firestore snapshots safely.
+  factory ProjectModel.fromMap(Map<String, dynamic> map, String docId) =>
+      ProjectModel(
+        id: docId,
+        name: map['name'] as String? ?? 'New Project',
+        address: map['address'] as String? ?? '',
+        city: map['city'] as String? ?? '',
+        state: map['state'] as String? ?? '',
+        latitude: (map['latitude'] as num? ?? 0.0).toDouble(),
+        longitude: (map['longitude'] as num? ?? 0.0).toDouble(),
+        startDate: (map['startDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
         expectedCompletionDate:
-            DateTime.parse(json['expectedCompletionDate'] as String),
-        projectType: json['projectType'] as String,
-        status:
-            ProjectStatus.values.firstWhere((e) => e.name == json['status']),
-        progress: (json['progress'] as num).toDouble(),
-        ownerName: json['ownerName'] as String,
-        ownerPhone: json['ownerPhone'] as String,
-        ownerEmail: json['ownerEmail'] as String,
-        contractorCompany: json['contractorCompany'] as String,
-        contractorContact: json['contractorContact'] as String,
-        bannerImageUrl: json['bannerImageUrl'] as String?,
-        galleryImages: (json['galleryImages'] as List?)?.cast<String>() ?? [],
-        teamMembers: (json['teamMembers'] as List?)
-                ?.map((e) => TeamMember.fromJson(e as Map<String, dynamic>))
+            (map['expectedCompletionDate'] as Timestamp?)?.toDate() ??
+                DateTime.now(),
+        projectType: map['projectType'] as String? ?? 'General',
+        status: ProjectStatus.fromString(map['status'] as String?),
+        progress: (map['progress'] as num? ?? 0.0).toDouble(),
+        ownerId: map['ownerId'] as String? ?? '', // Parse added field
+        teamMemberIds:
+            List<String>.from(map['teamMemberIds'] ?? []), // Parse added field
+        ownerName: map['ownerName'] as String? ?? '',
+        ownerPhone: map['ownerPhone'] as String? ?? '',
+        ownerEmail: map['ownerEmail'] as String? ?? '',
+        contractorCompany: map['contractorCompany'] as String? ?? '',
+        contractorContact: map['contractorContact'] as String? ?? '',
+        bannerImageUrl: map['bannerImageUrl'] as String?,
+        galleryImages: (map['galleryImages'] as List?)?.cast<String>() ?? [],
+        teamMembers: (map['teamMembers'] as List?)
+                ?.map((e) => TeamMember.fromMap(e as Map<String, dynamic>))
                 .toList() ??
             [],
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        updatedAt: DateTime.parse(json['updatedAt'] as String),
+        createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       );
 
   ProjectModel copyWith({
@@ -117,6 +133,8 @@ class ProjectModel {
     String? projectType,
     ProjectStatus? status,
     double? progress,
+    String? ownerId,
+    List<String>? teamMemberIds,
     String? ownerName,
     String? ownerPhone,
     String? ownerEmail,
@@ -142,6 +160,8 @@ class ProjectModel {
         projectType: projectType ?? this.projectType,
         status: status ?? this.status,
         progress: progress ?? this.progress,
+        ownerId: ownerId ?? this.ownerId,
+        teamMemberIds: teamMemberIds ?? this.teamMemberIds,
         ownerName: ownerName ?? this.ownerName,
         ownerPhone: ownerPhone ?? this.ownerPhone,
         ownerEmail: ownerEmail ?? this.ownerEmail,
@@ -168,17 +188,17 @@ class TeamMember {
     required this.email,
   });
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toMap() => {
         'name': name,
         'role': role,
         'phone': phone,
         'email': email,
       };
 
-  factory TeamMember.fromJson(Map<String, dynamic> json) => TeamMember(
-        name: json['name'] as String,
-        role: json['role'] as String,
-        phone: json['phone'] as String,
-        email: json['email'] as String,
+  factory TeamMember.fromMap(Map<String, dynamic> map) => TeamMember(
+        name: map['name'] as String? ?? '',
+        role: map['role'] as String? ?? '',
+        phone: map['phone'] as String? ?? '',
+        email: map['email'] as String? ?? '',
       );
 }
